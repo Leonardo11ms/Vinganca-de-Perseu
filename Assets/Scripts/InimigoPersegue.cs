@@ -1,4 +1,4 @@
-
+using System.Collections;
 using UnityEngine;
 
 [RequireComponent(typeof(Rigidbody2D))]
@@ -19,6 +19,15 @@ public class InimigoPersegue : MonoBehaviour
     private SpriteRenderer spriteRenderer;
 
     private int direcao = 1;
+
+    [Header("Knockback")]
+    public float forcaKnockback = 4f;
+    public float forcaVerticalKnockback = 2f;
+    public float duracaoKnockback = 0.2f;
+
+    private bool recebendoKnockback;
+    private Coroutine rotinaKnockback;
+
 
     void Awake()
     {
@@ -43,6 +52,9 @@ public class InimigoPersegue : MonoBehaviour
 
     void FixedUpdate()
     {
+        if (recebendoKnockback)
+            return;
+
         if (player == null)
         {
             Parar();
@@ -103,5 +115,34 @@ public class InimigoPersegue : MonoBehaviour
             0f,
             rig.linearVelocity.y
         );
+    }
+
+    public void ReceberKnockback(Vector2 origem)
+    {
+        if (rotinaKnockback != null)
+            StopCoroutine(rotinaKnockback);
+
+        float direcao = Mathf.Sign(transform.position.x - origem.x);
+
+        if (Mathf.Approximately(direcao, 0f))
+            direcao = 1f;
+
+        rig.linearVelocity = new Vector2(
+            direcao * forcaKnockback,
+            forcaVerticalKnockback
+        );
+
+        recebendoKnockback = true;
+        rotinaKnockback = StartCoroutine(FinalizarKnockback());
+    }
+
+    private IEnumerator FinalizarKnockback()
+    {
+        yield return new WaitForSeconds(duracaoKnockback);
+
+        rig.linearVelocity = new Vector2(0f, rig.linearVelocity.y);
+
+        recebendoKnockback = false;
+        rotinaKnockback = null;
     }
 }

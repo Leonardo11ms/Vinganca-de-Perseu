@@ -1,4 +1,3 @@
-
 using UnityEngine;
 using System.Collections;
 using System.Collections.Generic;
@@ -23,7 +22,6 @@ public class NewMonoBehaviourScript : MonoBehaviour
     public BoxCollider2D swordHitbox1;
     public BoxCollider2D swordHitbox2;
     public BoxCollider2D swordHitbox3;
-    public Collider2D shieldHitbox;
 
     public int danoAtaque1 = 25;
     public int danoAtaque2 = 25;
@@ -61,8 +59,43 @@ public class NewMonoBehaviourScript : MonoBehaviour
     private PlataformaTransportadora plataformaApoiando;
     private Collider2D colisorPlataformaApoiando;
 
-    private HashSet<HeartSystem> inimigosAtingidos =
-        new HashSet<HeartSystem>();
+    private HashSet<HeartSystem> inimigosAtingidos = new HashSet<HeartSystem>();
+    private float ultimoContatoChao;
+    private const float toleranciaPerdaChao = 0.12f;
+    private bool puloIniciado;
+
+    [Header("Rolamento")]
+    public float velocidadeRolamento = 10f;
+    public float duracaoRolamento = 0.5f;
+
+    private bool isRolling;
+    private int direcaoRolamento = 1;
+    private Coroutine rotinaRolamento;
+
+    [Header("Hitbox do Rolamento")]
+    public Vector2 tamanhoColliderRolamento = new Vector2(0.7f, 0.8f);
+    public Vector2 offsetColliderRolamento = new Vector2(0f, -0.4f);
+
+    [Header("Bloqueio")]
+    public Collider2D shieldHitbox;
+    public int ataquesParaQuebrarEscudo = 3;
+    public float cooldownEscudo = 5f;
+    private float tempoUltimoAtaqueEscudo = -Mathf.Infinity;
+
+    [Tooltip("Caminho do estado de impacto dentro do Animator.")]
+    public string estadoAnimacaoBlock = "Base Layer.Bloquear.HeroKnight_Block";
+
+    private bool isBlocking;
+    private bool escudoDisponivel = true;
+    private bool precisaSoltarBotao;
+    private int ataquesBloqueados;
+    private Coroutine rotinaRecuperacaoEscudo;
+
+    public bool IsBlocking => isBlocking && escudoDisponivel;
+
+    private Vector2 tamanhoColliderOriginal;
+    private Vector2 offsetColliderOriginal;
+    private bool ataquePendente;
 
     void Awake()
     {
@@ -71,19 +104,14 @@ public class NewMonoBehaviourScript : MonoBehaviour
         spriteRenderer = GetComponent<SpriteRenderer>();
         playerCollider = GetComponent<CapsuleCollider2D>();
 
-        if (anim == null || rig == null ||
-            spriteRenderer == null || playerCollider == null)
+        if (anim == null || rig == null || spriteRenderer == null || playerCollider == null)
         {
-            Debug.LogError(
-                "Player precisa de Animator, Rigidbody2D, SpriteRenderer e CapsuleCollider2D."
-            );
-
+            Debug.LogError("Player precisa de Animator, Rigidbody2D, SpriteRenderer e CapsuleCollider2D.");
             enabled = false;
             return;
         }
 
         gravidadeOriginal = rig.gravityScale;
-
         rig.WakeUp();
 
         contactFilter = new ContactFilter2D();
@@ -103,37 +131,26 @@ public class NewMonoBehaviourScript : MonoBehaviour
 
         for (int i = 0; i < hitboxTransforms.Length; i++)
         {
-            if (hitboxTransforms[i] == null)
-                continue;
-
-            hitboxPositions[i] =
-                transform.InverseTransformPoint(
-                    hitboxTransforms[i].position
-                );
-
+            if (hitboxTransforms[i] == null) continue;
+            hitboxPositions[i] = transform.InverseTransformPoint(hitboxTransforms[i].position);
             hitboxScales[i] = hitboxTransforms[i].localScale;
         }
 
         semAtrito = new PhysicsMaterial2D("SemAtritoPersonagem");
         semAtrito.friction = 0f;
         semAtrito.bounciness = 0f;
-
         playerCollider.sharedMaterial = semAtrito;
     }
 
     void Start()
     {
-        if (swordHitbox1 != null)
-            swordHitbox1.enabled = false;
+        tamanhoColliderOriginal = playerCollider.size;
+        offsetColliderOriginal = playerCollider.offset;
 
-        if (swordHitbox2 != null)
-            swordHitbox2.enabled = false;
-
-        if (swordHitbox3 != null)
-            swordHitbox3.enabled = false;
-
-        if (shieldHitbox != null)
-            shieldHitbox.enabled = false;
+        if (swordHitbox1 != null) swordHitbox1.enabled = false;
+        if (swordHitbox2 != null) swordHitbox2.enabled = false;
+        if (swordHitbox3 != null) swordHitbox3.enabled = false;
+        if (shieldHitbox != null) shieldHitbox.enabled = false;
 
         Cursor.visible = false;
         Cursor.lockState = CursorLockMode.Confined;
@@ -143,24 +160,19 @@ public class NewMonoBehaviourScript : MonoBehaviour
     {
         VerificarChao();
 
-        if (Input.GetKeyDown(KeyCode.S) ||
-            Input.GetKeyDown(KeyCode.DownArrow))
-        {
+        if (Input.GetKeyDown(KeyCode.S) || Input.GetKeyDown(KeyCode.DownArrow))
             TentarDescerPlataforma();
-        }
 
-        if (grounded && !wasGrounded)
-            ResetarCombo();
-
+        if (grounded && !wasGrounded) ResetarCombo();
         wasGrounded = grounded;
 
+        AtualizarBloqueio();
         Move();
+        Roll();
         Jump();
         Attack();
 
-        isFalling = !grounded &&
-                    rig.linearVelocity.y < -0.1f;
-
+        isFalling = !grounded && rig.linearVelocity.y < -0.1f;
         anim.SetBool("IsGrounded", grounded);
         anim.SetBool("IsJumping", isJumping && !grounded);
         anim.SetBool("IsFalling", isFalling);
@@ -169,155 +181,161 @@ public class NewMonoBehaviourScript : MonoBehaviour
         VirarDirecao();
     }
 
-
-
     void FixedUpdate()
     {
-        if (knockbackAtivo)
-            return;
+        if (knockbackAtivo) return;
 
         float velocidadeAtual = Speed;
-
-        if (isJumping)
-            velocidadeAtual *= AirSpeedMultiplier;
-        else if (isRunning)
-            velocidadeAtual *= RunMultiplier;
+        if (isJumping) velocidadeAtual *= AirSpeedMultiplier;
+        else if (isRunning) velocidadeAtual *= RunMultiplier;
 
         Vector2 velocidadePlataforma = Vector2.zero;
-
         if (grounded && plataformaApoiando != null)
         {
-            PlataformaMovel movimento =
-                plataformaApoiando.GetComponent<PlataformaMovel>();
-
-            if (movimento != null)
-                velocidadePlataforma = movimento.VelocidadeAtual;
+            PlataformaMovel movimento = plataformaApoiando.GetComponent<PlataformaMovel>();
+            if (movimento != null) velocidadePlataforma = movimento.VelocidadeAtual;
         }
+
+        float velocidadeHorizontal = isRolling
+            ? direcaoRolamento * velocidadeRolamento
+            : horizontal * velocidadeAtual;
+
         float velocidadeVertical = rig.linearVelocity.y;
 
-        if (grounded && plataformaApoiando != null)
+        if (grounded && !puloIniciado && velocidadeHorizontal != 0)
         {
-            velocidadeVertical = velocidadePlataforma.y;
+            if (plataformaApoiando != null)
+                velocidadeVertical = velocidadePlataforma.y;
+            else if (TentarObterNormalChao(out Vector2 normal))
+                velocidadeVertical = velocidadeHorizontal * (-normal.x / normal.y);
         }
+        else if (grounded && !puloIniciado && plataformaApoiando != null)
+            velocidadeVertical = velocidadePlataforma.y;
 
         rig.linearVelocity = new Vector2(
-            horizontal * velocidadeAtual + velocidadePlataforma.x,
+            velocidadeHorizontal + velocidadePlataforma.x,
             velocidadeVertical
         );
     }
 
+    bool TentarObterNormalChao(out Vector2 normal)
+    {
+        normal = Vector2.zero;
+        int quantidade = rig.GetContacts(contactFilter, contacts);
 
+        for (int i = 0; i < quantidade; i++)
+        {
+            ContactPoint2D contato = contacts[i];
+            if (contato.collider != playerCollider && contato.otherCollider != playerCollider)
+                continue;
+
+            if (contato.normal.y > 0.01f)
+            {
+                normal = contato.normal.normalized;
+                return true;
+            }
+        }
+        return false;
+    }
 
     void Move()
     {
         horizontal = Input.GetAxisRaw("Horizontal");
 
+        // Não permite caminhar enquanto mantém o escudo levantado.
         if (knockbackAtivo)
-            horizontal = 0f;
+            horizontal = 0;
 
         isRunning = Input.GetKey(KeyCode.LeftShift)
                     && horizontal != 0
                     && !isJumping
-                    && !knockbackAtivo;
+                    && !knockbackAtivo
+                    && !isRolling
+                    && !IsBlocking;
 
         anim.SetFloat("Speed", Mathf.Abs(horizontal));
         anim.SetBool("IsRunning", isRunning);
     }
 
+    void Roll()
+    {
+        if (IsBlocking) return;
+        if (!Input.GetKeyDown(KeyCode.LeftControl) && !Input.GetKeyDown(KeyCode.RightControl)) return;
+        if (!grounded || isRolling || knockbackAtivo || descendoPlataforma) return;
 
+        isRolling = true;
+        playerCollider.size = tamanhoColliderRolamento;
+        playerCollider.offset = offsetColliderRolamento;
+        isRunning = false;
+        direcaoRolamento = horizontal != 0 ? (int)Mathf.Sign(horizontal) : direcao;
+        ResetarCombo();
 
+        if (swordHitbox1 != null) swordHitbox1.enabled = false;
+        if (swordHitbox2 != null) swordHitbox2.enabled = false;
+        if (swordHitbox3 != null) swordHitbox3.enabled = false;
 
+        anim.SetTrigger("Roll");
+        rotinaRolamento = StartCoroutine(FinalizarRolamento());
+    }
+
+    IEnumerator FinalizarRolamento()
+    {
+        yield return StartCoroutine(FinalizarHitbox(duracaoRolamento));
+        isRolling = false;
+        rotinaRolamento = null;
+    }
 
     void Jump()
     {
-        if (knockbackAtivo)
-            return;
+        if (IsBlocking || knockbackAtivo || isRolling) return;
+        if (!Input.GetButtonDown("Jump")) return;
 
-        if (!Input.GetButtonDown("Jump"))
-            return;
-
-        // SEGUNDO PULO
         if (doubleJump && isJumping)
         {
-            rig.linearVelocity = new Vector2(
-                rig.linearVelocity.x,
-                0f
-            );
-
-            rig.AddForce(
-                Vector2.up * JumpForce,
-                ForceMode2D.Impulse
-            );
-
+            rig.linearVelocity = new Vector2(rig.linearVelocity.x, 0f);
+            rig.AddForce(Vector2.up * JumpForce, ForceMode2D.Impulse);
+            anim.SetTrigger("SegundoPulo");
+            playerCollider.size = tamanhoColliderRolamento;
+            playerCollider.offset = offsetColliderRolamento;
+            StartCoroutine(FinalizarHitbox(duracaoRolamento));
             doubleJump = false;
+            puloIniciado = true;
             return;
         }
 
-        // PRIMEIRO PULO
         if (grounded)
         {
             float velocidadePlataforma = 0f;
-
             if (plataformaApoiando != null)
             {
-                PlataformaMovel movimento =
-                    plataformaApoiando.GetComponent<PlataformaMovel>();
-
-                if (movimento != null)
-                    velocidadePlataforma =
-                        movimento.VelocidadeVerticalAtual;
+                PlataformaMovel movimento = plataformaApoiando.GetComponent<PlataformaMovel>();
+                if (movimento != null) velocidadePlataforma = movimento.VelocidadeVerticalAtual;
             }
 
             if (colisorPlataformaApoiando != null)
-            {
-                StartCoroutine(
-                    IgnorarColisaoAteAterrissar(
-                        colisorPlataformaApoiando
-                    )
-                );
-            }
+                StartCoroutine(IgnorarColisaoAteAterrissar(colisorPlataformaApoiando));
 
-            rig.linearVelocity = new Vector2(
-                rig.linearVelocity.x,
-                velocidadePlataforma
-            );
-
-            rig.AddForce(
-                Vector2.up * JumpForce,
-                ForceMode2D.Impulse
-            );
+            rig.linearVelocity = new Vector2(rig.linearVelocity.x, velocidadePlataforma);
+            rig.AddForce(Vector2.up * JumpForce, ForceMode2D.Impulse);
 
             isJumping = true;
             doubleJump = true;
             grounded = false;
-
+            puloIniciado = true;
             plataformaApoiando = null;
             colisorPlataformaApoiando = null;
         }
     }
 
-
-
-
-
-
-
-
     void VerificarChao()
     {
         grounded = false;
-
-        int quantidade = rig.GetContacts(
-            contactFilter,
-            contacts
-        );
+        int quantidade = rig.GetContacts(contactFilter, contacts);
 
         for (int i = 0; i < quantidade; i++)
         {
             ContactPoint2D contact = contacts[i];
-
-            if (contact.collider != playerCollider &&
-                contact.otherCollider != playerCollider)
+            if (contact.collider != playerCollider && contact.otherCollider != playerCollider)
                 continue;
 
             if (contact.normal.y > 0f)
@@ -327,67 +345,44 @@ public class NewMonoBehaviourScript : MonoBehaviour
             }
         }
 
+        if (grounded) ultimoContatoChao = Time.time;
+        else if (Time.time - ultimoContatoChao <= toleranciaPerdaChao) grounded = true;
+
         if (grounded && rig.linearVelocity.y <= 0.05f)
         {
+            puloIniciado = false;
             isJumping = false;
             doubleJump = false;
         }
-        else
-        {
-            isJumping = true;
-        }
+        else isJumping = true;
     }
 
-    // PLATAFORMAS MÓVEIS
-
-    void OnCollisionEnter2D(Collision2D collision)
-    {
-        VerificarPlataforma(collision);
-    }
-
-    void OnCollisionStay2D(Collision2D collision)
-    {
-        VerificarPlataforma(collision);
-    }
+    void OnCollisionEnter2D(Collision2D collision) { VerificarPlataforma(collision); }
+    void OnCollisionStay2D(Collision2D collision) { VerificarPlataforma(collision); }
 
     void OnCollisionExit2D(Collision2D collision)
     {
-        if (descendoPlataforma)
-            return;
+        if (descendoPlataforma) return;
 
-        Collider2D[] candidatos =
-        {
-            collision.collider,
-            collision.otherCollider
-        };
-
+        Collider2D[] candidatos = { collision.collider, collision.otherCollider };
         foreach (Collider2D candidato in candidatos)
         {
-            if (candidato == null)
-                continue;
-
+            if (candidato == null) continue;
             if (candidato == colisorPlataformaApoiando)
             {
-                if (plataformaApoiando != null)
-                    plataformaApoiando.RemoverPersonagem(rig);
-
+                if (plataformaApoiando != null) plataformaApoiando.RemoverPersonagem(rig);
                 plataformaApoiando = null;
                 colisorPlataformaApoiando = null;
-
                 break;
             }
         }
     }
 
-
-
     void VerificarPlataforma(Collision2D collision)
     {
-        if (descendoPlataforma)
-            return;
+        if (descendoPlataforma) return;
 
         bool apoiadoEmCima = false;
-
         for (int i = 0; i < collision.contactCount; i++)
         {
             if (collision.GetContact(i).normal.y > 0.5f)
@@ -396,151 +391,93 @@ public class NewMonoBehaviourScript : MonoBehaviour
                 break;
             }
         }
+        if (!apoiadoEmCima) return;
 
-        if (!apoiadoEmCima)
-            return;
-
-        Collider2D[] candidatos =
-        {
-        collision.collider,
-        collision.otherCollider
-    };
-
+        Collider2D[] candidatos = { collision.collider, collision.otherCollider };
         foreach (Collider2D candidato in candidatos)
         {
-            if (candidato == null || candidato == playerCollider)
-                continue;
+            if (candidato == null || candidato == playerCollider) continue;
 
-            PlataformaTransportadora transportadora =
-                candidato.GetComponent<PlataformaTransportadora>();
-
-            if (transportadora == null)
-                transportadora =
-                    candidato.GetComponentInParent<PlataformaTransportadora>();
-
-            if (transportadora == null &&
-                candidato.attachedRigidbody != null)
-            {
-                transportadora =
-                    candidato.attachedRigidbody
-                    .GetComponent<PlataformaTransportadora>();
-            }
-
-            if (transportadora == null)
-                continue;
+            PlataformaTransportadora transportadora = candidato.GetComponent<PlataformaTransportadora>();
+            if (transportadora == null) transportadora = candidato.GetComponentInParent<PlataformaTransportadora>();
+            if (transportadora == null && candidato.attachedRigidbody != null)
+                transportadora = candidato.attachedRigidbody.GetComponent<PlataformaTransportadora>();
+            if (transportadora == null) continue;
 
             plataformaApoiando = transportadora;
             colisorPlataformaApoiando = candidato;
-
             plataformaApoiando.LiberarPersonagem(rig);
             plataformaApoiando.RegistrarPersonagem(rig);
-
             return;
         }
     }
 
-
-
     void TentarDescerPlataforma()
     {
-        if (!grounded || descendoPlataforma)
-            return;
-
-        if (plataformaApoiando == null ||
-            colisorPlataformaApoiando == null)
-            return;
-
-        StartCoroutine(
-            DescerPlataforma(
-                plataformaApoiando,
-                colisorPlataformaApoiando
-            )
-        );
+        if (!grounded || descendoPlataforma) return;
+        if (plataformaApoiando == null || colisorPlataformaApoiando == null) return;
+        StartCoroutine(DescerPlataforma(plataformaApoiando, colisorPlataformaApoiando));
     }
 
-    IEnumerator DescerPlataforma(
-        PlataformaTransportadora transportadora,
-        Collider2D colisorPlataforma)
+    IEnumerator DescerPlataforma(PlataformaTransportadora transportadora, Collider2D colisorPlataforma)
     {
         descendoPlataforma = true;
-
         transportadora.RemoverPersonagem(rig);
 
-        Rigidbody2D plataformaRb =
-            colisorPlataforma.attachedRigidbody;
-
-        Collider2D[] colisoesPlataforma =
-            plataformaRb != null
+        Rigidbody2D plataformaRb = colisorPlataforma.attachedRigidbody;
+        Collider2D[] colisoesPlataforma = plataformaRb != null
             ? plataformaRb.GetComponents<Collider2D>()
             : colisorPlataforma.GetComponents<Collider2D>();
 
         foreach (Collider2D colisor in colisoesPlataforma)
-        {
             if (colisor != null && !colisor.isTrigger)
-            {
-                Physics2D.IgnoreCollision(
-                    playerCollider,
-                    colisor,
-                    true
-                );
-            }
-        }
+                Physics2D.IgnoreCollision(playerCollider, colisor, true);
 
         grounded = false;
         wasGrounded = false;
         isJumping = true;
         doubleJump = false;
-
         plataformaApoiando = null;
         colisorPlataformaApoiando = null;
+        rig.linearVelocity = new Vector2(rig.linearVelocity.x, -2f);
 
-        rig.linearVelocity = new Vector2(
-            rig.linearVelocity.x,
-            -2f
-        );
-
-        while (
-            playerCollider != null &&
-            colisorPlataforma != null &&
-            playerCollider.bounds.max.y >=
-            colisorPlataforma.bounds.min.y
-        )
-        {
+        while (playerCollider != null && colisorPlataforma != null &&
+               playerCollider.bounds.max.y >= colisorPlataforma.bounds.min.y)
             yield return new WaitForFixedUpdate();
-        }
 
         foreach (Collider2D colisor in colisoesPlataforma)
-        {
             if (colisor != null && playerCollider != null)
-            {
-                Physics2D.IgnoreCollision(
-                    playerCollider,
-                    colisor,
-                    false
-                );
-            }
-        }
+                Physics2D.IgnoreCollision(playerCollider, colisor, false);
 
         transportadora.LiberarPersonagem(rig);
-
         descendoPlataforma = false;
     }
 
-    // ATAQUES
-
     public void Attack()
     {
-        if (!Input.GetMouseButtonDown(0))
+        if (Input.GetMouseButtonDown(0))
+            ataquePendente = true;
+
+        // Cancela o ataque caso o escudo esteja ativo.
+        if (IsBlocking)
+        {
+            ataquePendente = false;
+            return;
+        }
+
+        if (!ataquePendente)
             return;
 
         if (combo == 0)
         {
+            ataquePendente = false;
             anim.SetTrigger("Attack 1");
             combo = 1;
         }
-        else if (combo == 1 &&
-                 anim.GetBool("ComboWindow"))
+        else if (combo == 1 && anim.GetBool("ComboWindow"))
         {
+            ataquePendente = false;
+
             if (swordHitbox1 != null)
                 swordHitbox1.enabled = false;
 
@@ -548,9 +485,10 @@ public class NewMonoBehaviourScript : MonoBehaviour
             anim.SetTrigger("Attack 2");
             combo = 2;
         }
-        else if (combo == 2 &&
-                 anim.GetBool("ComboWindow"))
+        else if (combo == 2 && anim.GetBool("ComboWindow"))
         {
+            ataquePendente = false;
+
             if (swordHitbox2 != null)
                 swordHitbox2.enabled = false;
 
@@ -558,343 +496,296 @@ public class NewMonoBehaviourScript : MonoBehaviour
             anim.SetTrigger("Attack 3");
             combo = 3;
         }
+
+        if (combo >= 3)
+            ataquePendente = false;
     }
 
-    public void AtivarHitbox1()
+    public void AtivarHitbox1() { if (combo == 1 && swordHitbox1 != null) { inimigosAtingidos.Clear(); swordHitbox1.enabled = true; } }
+    public void DesativarHitbox1() { if (swordHitbox1 != null) swordHitbox1.enabled = false; }
+    public void AtivarHitbox2() { if (combo == 2 && swordHitbox2 != null) { inimigosAtingidos.Clear(); swordHitbox2.enabled = true; } }
+    public void DesativarHitbox2() { if (swordHitbox2 != null) swordHitbox2.enabled = false; }
+    public void AtivarHitbox3() { if (combo == 3 && swordHitbox3 != null) { inimigosAtingidos.Clear(); swordHitbox3.enabled = true; } }
+    public void DesativarHitbox3() { if (swordHitbox3 != null) swordHitbox3.enabled = false; }
+
+    public void AtivarHitboxEscudo() { if (shieldHitbox != null && IsBlocking) shieldHitbox.enabled = true; }
+    public void DesativarHitboxEscudo() { if (shieldHitbox != null) shieldHitbox.enabled = false; }
+
+    public void AbrirCombo() { anim.SetBool("ComboWindow", true); }
+    public void FecharCombo() { anim.SetBool("ComboWindow", false); }
+    public void ResetarCombo() { combo = 0; anim.SetBool("ComboWindow", false); }
+    public void EncerrarCombo() { if (combo == 1) combo = 0; anim.SetBool("ComboWindow", false); }
+    public void EncerrarComboAtaque2() { if (combo == 2) combo = 0; anim.SetBool("ComboWindow", false); }
+
+    public void ReceberKnockback(Vector2 origem, float forcaHorizontal, float forcaVertical, float duracao)
     {
-        if (combo == 1 && swordHitbox1 != null)
+        if (rig == null || !isActiveAndEnabled) return;
+
+        if (rotinaKnockback != null) StopCoroutine(rotinaKnockback);
+        if (rotinaRolamento != null)
         {
-            inimigosAtingidos.Clear();
-            swordHitbox1.enabled = true;
+            StopCoroutine(rotinaRolamento);
+            rotinaRolamento = null;
         }
-    }
 
-    public void DesativarHitbox1()
-    {
-        if (swordHitbox1 != null)
-            swordHitbox1.enabled = false;
-    }
-
-    public void AtivarHitbox2()
-    {
-        if (combo == 2 && swordHitbox2 != null)
-        {
-            inimigosAtingidos.Clear();
-            swordHitbox2.enabled = true;
-        }
-    }
-
-    public void DesativarHitbox2()
-    {
-        if (swordHitbox2 != null)
-            swordHitbox2.enabled = false;
-    }
-
-    public void AtivarHitbox3()
-    {
-        if (combo == 3 && swordHitbox3 != null)
-        {
-            inimigosAtingidos.Clear();
-            swordHitbox3.enabled = true;
-        }
-    }
-
-    public void DesativarHitbox3()
-    {
-        if (swordHitbox3 != null)
-            swordHitbox3.enabled = false;
-    }
-
-    public void AtivarHitboxEscudo()
-    {
-        if (shieldHitbox != null)
-            shieldHitbox.enabled = true;
-    }
-
-    public void DesativarHitboxEscudo()
-    {
-        if (shieldHitbox != null)
-            shieldHitbox.enabled = false;
-    }
-
-    public void AbrirCombo()
-    {
-        anim.SetBool("ComboWindow", true);
-    }
-
-    public void FecharCombo()
-    {
-        anim.SetBool("ComboWindow", false);
-    }
-
-    public void ResetarCombo()
-    {
-        combo = 0;
-        anim.SetBool("ComboWindow", false);
-    }
-
-    public void EncerrarCombo()
-    {
-        if (combo == 1)
-            combo = 0;
-
-        anim.SetBool("ComboWindow", false);
-    }
-
-    public void EncerrarComboAtaque2()
-    {
-        if (combo == 2)
-            combo = 0;
-
-        anim.SetBool("ComboWindow", false);
-    }
-
-    // DANO RECEBIDO
-
-
-    public void ReceberKnockback(
-        Vector2 origem,
-        float forcaHorizontal,
-        float forcaVertical,
-        float duracao)
-    {
-        if (rotinaKnockback != null)
-            StopCoroutine(rotinaKnockback);
-
-        float direcaoKnockback =
-            Mathf.Sign(transform.position.x - origem.x);
-
-        if (direcaoKnockback == 0)
-            direcaoKnockback = spriteRenderer.flipX ? 1f : -1f;
+        isRolling = false;
+        float sentido = Mathf.Sign(transform.position.x - origem.x);
+        if (Mathf.Approximately(sentido, 0f))
+            sentido = spriteRenderer.flipX ? -1f : 1f;
 
         knockbackAtivo = true;
-
         horizontal = 0f;
         isRunning = false;
 
-        float velocidadeInicial = direcaoKnockback * forcaHorizontal;
+        rig.WakeUp();
+        rig.linearVelocity = Vector2.zero;
+        rig.linearVelocity = new Vector2(sentido * forcaHorizontal, forcaVertical);
 
-        rig.linearVelocity = new Vector2(
-            velocidadeInicial,
-            forcaVertical
-        );
-
-        rotinaKnockback = StartCoroutine(
-            FinalizarKnockback(velocidadeInicial, duracao)
-        );
+        Debug.Log($"Knockback aplicado. Direção: {sentido}, força: {forcaHorizontal}/{forcaVertical}");
+        rotinaKnockback = StartCoroutine(FinalizarKnockback(sentido * forcaHorizontal, duracao));
     }
 
-    private IEnumerator FinalizarKnockback(
-        float velocidadeInicial,
-        float duracao)
+    private IEnumerator FinalizarKnockback(float velocidadeInicial, float duracao)
     {
         float tempo = 0f;
-
         while (tempo < duracao)
         {
-            float progresso = tempo / duracao;
-
-            float velocidadeX = Mathf.Lerp(
-                velocidadeInicial,
-                0f,
-                progresso
-            );
-
-            rig.linearVelocity = new Vector2(
-                velocidadeX,
-                rig.linearVelocity.y
-            );
-
+            float progresso = duracao > 0f ? tempo / duracao : 1f;
+            float velocidadeX = Mathf.Lerp(velocidadeInicial, 0f, progresso);
+            rig.linearVelocity = new Vector2(velocidadeX, rig.linearVelocity.y);
             tempo += Time.fixedDeltaTime;
-
             yield return new WaitForFixedUpdate();
         }
 
-        rig.linearVelocity = new Vector2(
-            0f,
-            rig.linearVelocity.y
-        );
-
+        rig.linearVelocity = new Vector2(0f, rig.linearVelocity.y);
         knockbackAtivo = false;
         rotinaKnockback = null;
     }
 
-    // OUTRAS FUNÇÕES
-
-    void ControlarQueda()
-    {
-        rig.gravityScale = gravidadeOriginal;
-    }
+    void ControlarQueda() { rig.gravityScale = gravidadeOriginal; }
 
     void VirarDirecao()
     {
         int novaDirecao = direcao;
-
-        if (Input.GetKey(KeyCode.A))
-            novaDirecao = -1;
-        else if (Input.GetKey(KeyCode.D))
-            novaDirecao = 1;
-
-        if (novaDirecao == direcao)
-            return;
+        if (Input.GetKey(KeyCode.A)) novaDirecao = -1;
+        else if (Input.GetKey(KeyCode.D)) novaDirecao = 1;
+        if (novaDirecao == direcao) return;
 
         direcao = novaDirecao;
-
         spriteRenderer.flipX = direcao == -1;
 
-        HashSet<Transform> transformacoesInvertidas =
-            new HashSet<Transform>();
-
+        HashSet<Transform> transformacoesInvertidas = new HashSet<Transform>();
         for (int i = 0; i < hitboxTransforms.Length; i++)
         {
             Transform alvo = hitboxTransforms[i];
-
-            if (alvo == null || !alvo.IsChildOf(transform))
-                continue;
-
-            if (!transformacoesInvertidas.Add(alvo))
-                continue;
+            if (alvo == null || !alvo.IsChildOf(transform)) continue;
+            if (!transformacoesInvertidas.Add(alvo)) continue;
 
             Vector3 posicao = hitboxPositions[i];
             posicao.x *= direcao;
-
             alvo.position = transform.TransformPoint(posicao);
 
             Vector3 escala = hitboxScales[i];
             escala.x *= direcao;
-
             alvo.localScale = escala;
         }
     }
 
-    public void MostrarCursor()
-    {
-        Cursor.visible = true;
-        Cursor.lockState = CursorLockMode.None;
-    }
+    public void MostrarCursor() { Cursor.visible = true; Cursor.lockState = CursorLockMode.None; }
+    public void EsconderCursor() { Cursor.visible = false; Cursor.lockState = CursorLockMode.Confined; }
 
-    public void EsconderCursor()
-    {
-        Cursor.visible = false;
-        Cursor.lockState = CursorLockMode.Confined;
-    }
-
-    // DETECÇÃO DE ACERTOS
-
-    private void OnTriggerEnter2D(Collider2D other)
-    {
-        ProcessarAcerto(other);
-    }
-
-    private void OnTriggerStay2D(Collider2D other)
-    {
-        ProcessarAcerto(other);
-    }
+    private void OnTriggerEnter2D(Collider2D other) { ProcessarAcerto(other); }
+    private void OnTriggerStay2D(Collider2D other) { ProcessarAcerto(other); }
 
     private void ProcessarAcerto(Collider2D other)
     {
-        if (other == null)
-            return;
+        if (other == null) return;
 
         int dano = 0;
         bool acertou = false;
 
-        if (swordHitbox1 != null &&
-            swordHitbox1.enabled &&
-            swordHitbox1.IsTouching(other))
+        if (swordHitbox1 != null && swordHitbox1.enabled && swordHitbox1.IsTouching(other))
         {
             dano = danoAtaque1;
             acertou = true;
         }
-        else if (swordHitbox2 != null &&
-                 swordHitbox2.enabled &&
-                 swordHitbox2.IsTouching(other))
+        else if (swordHitbox2 != null && swordHitbox2.enabled && swordHitbox2.IsTouching(other))
         {
             dano = danoAtaque2;
             acertou = true;
         }
-        else if (swordHitbox3 != null &&
-                 swordHitbox3.enabled &&
-                 swordHitbox3.IsTouching(other))
+        else if (swordHitbox3 != null && swordHitbox3.enabled && swordHitbox3.IsTouching(other))
         {
             dano = danoAtaque3;
             acertou = true;
         }
 
-        if (!acertou)
-            return;
+        if (!acertou) return;
 
-        HeartSystem vidaInimigo =
-            other.GetComponentInParent<HeartSystem>();
-
-        if (vidaInimigo == null)
-            return;
-
-        if (inimigosAtingidos.Contains(vidaInimigo))
-            return;
+        HeartSystem vidaInimigo = other.GetComponentInParent<HeartSystem>();
+        if (vidaInimigo == null || inimigosAtingidos.Contains(vidaInimigo)) return;
 
         inimigosAtingidos.Add(vidaInimigo);
-
         vidaInimigo.ReceberDano(dano);
+
+        InimigoPersegue inimigo = other.GetComponentInParent<InimigoPersegue>();
+
+        if (inimigo != null)
+            inimigo.ReceberKnockback(transform.position);
     }
 
     void OnDestroy()
     {
-        if (semAtrito != null)
-            Destroy(semAtrito);
+        if (semAtrito != null) Destroy(semAtrito);
     }
 
-
-    IEnumerator IgnorarColisaoAteAterrissar(
-        Collider2D plataforma)
+    IEnumerator IgnorarColisaoAteAterrissar(Collider2D plataforma)
     {
-        if (plataforma == null)
-            yield break;
+        if (plataforma == null) yield break;
 
-        Physics2D.IgnoreCollision(
-            playerCollider,
-            plataforma,
-            true
-        );
-
-        PlataformaMovel movimento =
-            plataforma.GetComponentInParent<PlataformaMovel>();
+        Physics2D.IgnoreCollision(playerCollider, plataforma, true);
+        PlataformaMovel movimento = plataforma.GetComponentInParent<PlataformaMovel>();
 
         while (playerCollider != null && plataforma != null)
         {
-            float velocidadePlataforma = movimento != null
-                ? movimento.VelocidadeVerticalAtual
-                : 0f;
+            float velocidadePlataforma = movimento != null ? movimento.VelocidadeVerticalAtual : 0f;
+            bool sobrePlataforma = playerCollider.bounds.max.x > plataforma.bounds.min.x &&
+                                   playerCollider.bounds.min.x < plataforma.bounds.max.x;
+            bool acimaDaPlataforma = playerCollider.bounds.min.y > plataforma.bounds.max.y + 0.05f;
+            bool descendoRelativo = rig.linearVelocity.y <= velocidadePlataforma;
 
-            bool sobrePlataforma =
-                playerCollider.bounds.max.x > plataforma.bounds.min.x &&
-                playerCollider.bounds.min.x < plataforma.bounds.max.x;
-
-            bool acimaDaPlataforma =
-                playerCollider.bounds.min.y >
-                plataforma.bounds.max.y + 0.05f;
-
-            bool descendoRelativo =
-                rig.linearVelocity.y <= velocidadePlataforma;
-
-            if (!sobrePlataforma ||
-                (descendoRelativo && acimaDaPlataforma))
-            {
-                break;
-            }
-
+            if (!sobrePlataforma || (descendoRelativo && acimaDaPlataforma)) break;
             yield return new WaitForFixedUpdate();
         }
 
         if (playerCollider != null && plataforma != null)
-        {
-            Physics2D.IgnoreCollision(
-                playerCollider,
-                plataforma,
-                false
-            );
-        }
+            Physics2D.IgnoreCollision(playerCollider, plataforma, false);
     }
 
+    IEnumerator FinalizarHitbox(float duracao)
+    {
+        yield return new WaitForSeconds(duracao);
+        playerCollider.size = tamanhoColliderOriginal;
+        playerCollider.offset = offsetColliderOriginal;
+    }
 
+    private void AtualizarBloqueio()
+    {
+        if (!Input.GetMouseButton(1))
+            precisaSoltarBotao = false;
+
+        bool bloqueioAtual = Input.GetMouseButton(1)
+                             && escudoDisponivel
+                             && !precisaSoltarBotao;
+
+        // Reinicia o combo quando o escudo é levantado.
+        if (!isBlocking && bloqueioAtual)
+        {
+            combo = 0;
+            anim.SetBool("ComboWindow", false);
+        }
+
+        isBlocking = bloqueioAtual;
+
+        if (shieldHitbox != null)
+            shieldHitbox.enabled = isBlocking;
+
+        anim.SetBool("IsBlocking", isBlocking);
+    }
+
+    private void TocarAnimacaoImpactoEscudo()
+    {
+        if (anim == null)
+            return;
+
+        anim.Play(
+            "HeroKnight_Block",
+            0,
+            0f
+        );
+
+        anim.Update(0f);
+    }
+
+    public void ReceberImpactoBloqueado()
+    {
+        if (!IsBlocking) return;
+        TocarAnimacaoImpactoEscudo();
+    }
+
+    public void VerificarQuebraEscudo(int quantidade)
+    {
+        if (escudoDisponivel && quantidade >= ataquesParaQuebrarEscudo)
+            QuebrarEscudo();
+    }
+
+    public void RegistrarAtaqueNoEscudo(Vector2 origem)
+    {
+        if (!IsBlocking)
+            return;
+
+        if (ataquesBloqueados == 0 ||
+            Time.time - tempoUltimoAtaqueEscudo > 2f)
+        {
+            ataquesBloqueados = 1;
+        }
+        else
+        {
+            ataquesBloqueados++;
+        }
+
+        tempoUltimoAtaqueEscudo = Time.time;
+
+        Debug.Log("CONTATO REGISTRADO: " + ataquesBloqueados + "/3");
+
+        TocarAnimacaoImpactoEscudo();
+
+        ReceberKnockback(
+            origem,
+            forcaHorizontal * 5f,
+            forcaVertical * 3f,
+            duracaoKnockback
+        );
+
+        if (ataquesBloqueados >= 3)
+        {
+            Debug.Log("ESCUDO QUEBRADO APÓS 3 CONTATOS!");
+            QuebrarEscudo();
+        }
+    }
+    private void QuebrarEscudo()
+    {
+        if (!escudoDisponivel) return;
+
+        escudoDisponivel = false;
+        isBlocking = false;
+        precisaSoltarBotao = true;
+        if (shieldHitbox != null) shieldHitbox.enabled = false;
+
+        anim.SetBool("IsBlocking", false);
+
+        if (rotinaRecuperacaoEscudo != null)
+            StopCoroutine(rotinaRecuperacaoEscudo);
+
+        rotinaRecuperacaoEscudo = StartCoroutine(RecuperarEscudo());
+        Debug.Log("Escudo quebrado. Recupera em " + cooldownEscudo + " segundos.");
+    }
+
+    private IEnumerator RecuperarEscudo()
+    {
+        // Aguarda 5 segundos para recuperar o escudo.
+        yield return new WaitForSeconds(cooldownEscudo);
+
+        // Reinicia a contagem de contatos.
+        ataquesBloqueados = 0;
+        tempoUltimoAtaqueEscudo = -Mathf.Infinity;
+
+        // Torna o escudo disponível novamente.
+        escudoDisponivel = true;
+
+        // Limpa a referência da coroutine.
+        rotinaRecuperacaoEscudo = null;
+
+        Debug.Log("Escudo recuperado!");
+    }
 }

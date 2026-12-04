@@ -230,6 +230,9 @@ MonoBehaviour:
   camadaChao:
     serializedVersion: 2
     m_Bits: 256
+  forcaKnockback: 8
+  forcaVerticalKnockback: 8
+  duracaoKnockback: 0.2
 --- !u!1 &5306372385083765143
 GameObject:
   m_ObjectHideFlags: 0
@@ -241,9 +244,10 @@ GameObject:
   - component: {fileID: 5142419601899715414}
   - component: {fileID: 3521222743000230504}
   - component: {fileID: 1739438369437063138}
+  - component: {fileID: 4888901236259592670}
   m_Layer: 11
   m_Name: AreaDano
-  m_TagString: Untagged
+  m_TagString: AtaqueInimigo
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
@@ -327,3 +331,15 @@ MonoBehaviour:
   forcaHorizontal: 20
   forcaVertical: 10
   duracaoKnockback: 0.5
+--- !u!114 &4888901236259592670
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 5306372385083765143}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 8eb4803dd8b489f49b768fe6bbac8d33, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::HitboxAtaqueInimigo

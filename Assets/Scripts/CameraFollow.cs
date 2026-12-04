@@ -1,16 +1,19 @@
+
 using UnityEngine;
 
 public class CameraFollow : MonoBehaviour
 {
-     public Transform target;
+    public Transform target;
     public BoxCollider2D cameraBounds;
     public float smoothSpeed = 5f;
 
     private Camera cam;
+    private float alturaInicial;
 
     void Start()
     {
         cam = GetComponent<Camera>();
+        alturaInicial = transform.position.y;
     }
 
     void LateUpdate()
@@ -33,11 +36,13 @@ public class CameraFollow : MonoBehaviour
             ? bounds.center.x
             : Mathf.Clamp(target.position.x, minX, maxX);
 
-        float y = minY > maxY
-            ? bounds.center.y
-            : Mathf.Clamp(target.position.y, minY, maxY);
+        float y = Mathf.Clamp(alturaInicial, minY, maxY);
 
-        Vector3 targetPosition = new Vector3(x, y, transform.position.z);
+        Vector3 targetPosition = new Vector3(
+            x,
+            y,
+            transform.position.z
+        );
 
         transform.position = Vector3.Lerp(
             transform.position,
@@ -47,7 +52,7 @@ public class CameraFollow : MonoBehaviour
 
         transform.position = new Vector3(
             Mathf.Clamp(transform.position.x, minX, maxX),
-            Mathf.Clamp(transform.position.y, minY, maxY),
+            y,
             transform.position.z
         );
     }

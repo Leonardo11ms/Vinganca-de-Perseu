@@ -16,6 +16,7 @@ public class TriggerDammage : MonoBehaviour
     public float duracaoKnockback = 0.25f;
 
     private NewMonoBehaviourScript controladorPlayer;
+
     private float contador;
     private bool jogadorEmContato;
 
@@ -28,8 +29,10 @@ public class TriggerDammage : MonoBehaviour
             other.GetComponent<NewMonoBehaviourScript>();
 
         if (controladorPlayer == null)
+        {
             controladorPlayer =
                 other.GetComponentInParent<NewMonoBehaviourScript>();
+        }
 
         if (heart == null)
             heart = other.GetComponent<HeartSystem>();
@@ -37,10 +40,21 @@ public class TriggerDammage : MonoBehaviour
         if (heart == null)
             heart = other.GetComponentInParent<HeartSystem>();
 
+        if (heart == null)
+            return;
+
         jogadorEmContato = true;
         contador = 0f;
 
-        AplicarDanoInicial();
+        // Executa o ataque ao encostar no jogador.
+        Animator animInimigo = GetComponentInParent<Animator>();
+
+        if (animInimigo != null)
+        {
+            animInimigo.SetTrigger("PlayerContact");
+        }
+
+        AplicarAcerto();
     }
 
     private void OnTriggerExit2D(Collider2D other)
@@ -61,14 +75,23 @@ public class TriggerDammage : MonoBehaviour
 
         if (contador >= tempoDano)
         {
-            heart.ReceberDano(dano);
+            AplicarAcerto();
             contador = 0f;
         }
     }
 
-    private void AplicarDanoInicial()
+    private void AplicarAcerto()
     {
-        heart?.ReceberDano(dano);
+        if (heart == null)
+            return;
+
+        // O HeartSystem verifica se o escudo
+        // está bloqueando o dano.
+
+        heart.ReceberDano(dano);
+
+        // Se estiver bloqueando, o knockback
+        // será aplicado pela hitbox do escudo.
 
         if (controladorPlayer != null)
         {

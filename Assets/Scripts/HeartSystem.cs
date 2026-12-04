@@ -1,6 +1,7 @@
 
 using UnityEngine;
 using UnityEngine.UI;
+using System.Collections;
 
 public class HeartSystem : MonoBehaviour
 {
@@ -17,9 +18,12 @@ public class HeartSystem : MonoBehaviour
     public float tempoParaDestruir = 1f;
 
     private bool morreu = false;
+    private Animator anim;
 
     private void Start()
     {
+        anim = GetComponent<Animator>();
+
         if (vidaMaxima <= 0)
             vidaMaxima = 100;
 
@@ -31,40 +35,45 @@ public class HeartSystem : MonoBehaviour
         HealthLogic();
     }
 
+
     public void ReceberDano(int quantidade)
     {
-        if (morreu || quantidade <= 0)
-            return;
+        if (morreu || quantidade <= 0) return;
 
         vida -= quantidade;
         vida = Mathf.Max(vida, 0);
 
         HealthLogic();
 
-        Debug.Log(gameObject.name + " recebeu dano: " + quantidade +
-                  " | Vida restante: " + vida);
-
         if (vida <= 0)
+        {
             DeadState();
+            return;
+        }
+
+        // Executa a animação de dano.
+        if (anim != null)
+        {
+            anim.SetTrigger("TakeHit");
+        }
     }
 
-    // Zera a vida sem destruir o jogador.
+
     public void MorrerPorQueda()
     {
         if (morreu)
             return;
 
         vida = 0;
-        morreu = true;
-
         HealthLogic();
 
-        Debug.Log(gameObject.name + " morreu por queda. Todos os corações foram esvaziados!");
+        DeadState();
     }
 
     private void Update()
     {
-        HealthLogic();
+        if (!morreu)
+            HealthLogic();
     }
 
     private void HealthLogic()
@@ -89,8 +98,34 @@ public class HeartSystem : MonoBehaviour
 
         morreu = true;
 
-        Debug.Log(gameObject.name + " foi derrotado!");
+        // Encontra o Animator, inclusive se estiver em um objeto filho.
+        if (anim == null)
+            anim = GetComponentInChildren<Animator>();
 
+        // Encerra o estado de bloqueio.
+        if (anim != null)
+        {
+            if (anim.parameters.Length > 0)
+            {
+                foreach (AnimatorControllerParameter parametro in anim.parameters)
+                {
+                    if (parametro.name == "IsBlocking" &&
+                        parametro.type == AnimatorControllerParameterType.Bool)
+                    {
+                        anim.SetBool("IsBlocking", false);
+                    }
+                }
+            }
+
+            anim.ResetTrigger("Die");
+            anim.SetTrigger("Die");
+
+            // Força a entrada na animação de morte.
+            anim.Play("HeroKnight_Death", 0, 0f);
+            anim.Update(0f);
+        }
+
+        // Desativa os outros scripts.
         MonoBehaviour[] scripts = GetComponents<MonoBehaviour>();
 
         foreach (MonoBehaviour script in scripts)
@@ -99,13 +134,13 @@ public class HeartSystem : MonoBehaviour
                 script.enabled = false;
         }
 
+        // Desativa os colisores.
         Collider2D[] colliders = GetComponentsInChildren<Collider2D>();
 
         foreach (Collider2D col in colliders)
-        {
             col.enabled = false;
-        }
 
+        // Para a física.
         Rigidbody2D rb = GetComponent<Rigidbody2D>();
 
         if (rb != null)
@@ -113,6 +148,13 @@ public class HeartSystem : MonoBehaviour
             rb.linearVelocity = Vector2.zero;
             rb.simulated = false;
         }
+
+        StartCoroutine(DestruirDepois());
+    }
+
+    private IEnumerator DestruirDepois()
+    {
+        yield return new WaitForSeconds(tempoParaDestruir);
 
         Destroy(gameObject);
     }
