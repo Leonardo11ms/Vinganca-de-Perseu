@@ -1,4 +1,4 @@
-# ⚔️ Vingança de Perseu
+#  Vingança de Perseu
 
 Jogo 2D de ação e aventura desenvolvido na Unity utilizando C#.
 
