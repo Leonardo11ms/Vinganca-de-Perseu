@@ -4,7 +4,6 @@ using UnityEngine;
 public class Escudo : MonoBehaviour
 {
     private NewMonoBehaviourScript player;
-    private float tempoMinimoAttack = 1f;
 
     private void Awake()
     {
@@ -16,48 +15,41 @@ public class Escudo : MonoBehaviour
         if (player == null || !player.IsBlocking)
             return;
 
+        // Verifica ataque do Boss.
+        HitboxAtaqueBoss ataqueBoss =
+            other.GetComponent<HitboxAtaqueBoss>();
+
+        if (ataqueBoss == null)
+            ataqueBoss = other.GetComponentInParent<HitboxAtaqueBoss>();
+
+        if (ataqueBoss != null)
+        {
+            player.RegistrarAtaqueNoEscudo(other.bounds.center);
+            return;
+        }
+
+        // Verifica ataque dos inimigos comuns.
         HitboxAtaqueInimigo identificacao =
             other.GetComponent<HitboxAtaqueInimigo>();
 
         if (identificacao == null)
-            identificacao = other.GetComponentInParent<HitboxAtaqueInimigo>();
+        {
+            identificacao =
+                other.GetComponentInParent<HitboxAtaqueInimigo>();
+        }
 
         if (identificacao == null)
             return;
 
-        Animator animInimigo = other.GetComponentInParent<Animator>();
+        Animator inimigoAnimator =
+            other.GetComponentInParent<Animator>();
 
-        if (animInimigo != null)
-            animInimigo.Play("Goblin_Attack1", 0, 0f);
+        if (inimigoAnimator != null &&
+            inimigoAnimator.transform.root.CompareTag("Goblin"))
+        {
+            inimigoAnimator.Play("Goblin_Attack1", 0, 0f);
+        }
 
         player.RegistrarAtaqueNoEscudo(other.bounds.center);
     }
-
-    private void OnTriggerExit2D(Collider2D other)
-    {
-        HitboxAtaqueInimigo identificacao =
-            other.GetComponent<HitboxAtaqueInimigo>();
-
-        if (identificacao == null)
-            identificacao = other.GetComponentInParent<HitboxAtaqueInimigo>();
-
-        if (identificacao == null)
-            return;
-
-        Animator animInimigo = other.GetComponentInParent<Animator>();
-
-        if (animInimigo != null)
-        {
-            StartCoroutine(VoltarParaRun(animInimigo));
-        }
-    }
-
-    private System.Collections.IEnumerator VoltarParaRun(Animator animInimigo)
-    {
-        yield return new WaitForSeconds(tempoMinimoAttack);
-
-        if (animInimigo != null)
-            animInimigo.Play("Goblin_Run", 0, 0f);
-    }
-
 }

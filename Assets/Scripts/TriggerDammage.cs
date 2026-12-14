@@ -1,5 +1,6 @@
 
 using UnityEngine;
+using System.Collections.Generic;
 
 public class TriggerDammage : MonoBehaviour
 {
@@ -16,29 +17,69 @@ public class TriggerDammage : MonoBehaviour
     public float duracaoKnockback = 0.25f;
 
     private NewMonoBehaviourScript controladorPlayer;
+    private Collider2D colliderDano;
 
     private float contador;
     private bool jogadorEmContato;
 
+    private HashSet<Collider2D> colisoresPlayer =
+        new HashSet<Collider2D>();
+
+    private void Awake()
+    {
+        colliderDano = GetComponent<Collider2D>();
+    }
+
     private void OnTriggerEnter2D(Collider2D other)
     {
-        if (!other.CompareTag("Player"))
+        IniciarContato(other);
+    }
+
+    private void OnTriggerExit2D(Collider2D other)
+    {
+        EncerrarContato(other);
+    }
+
+    private void OnCollisionEnter2D(Collision2D collision)
+    {
+        IniciarContato(collision.collider);
+    }
+
+    private void OnCollisionStay2D(Collision2D collision) { }
+
+    private void OnCollisionExit2D(Collision2D collision)
+    {
+        EncerrarContato(collision.collider);
+    }
+
+    private void IniciarContato(Collider2D other)
+    {
+        if (!other.CompareTag("Player") &&
+            !other.transform.root.CompareTag("Player"))
             return;
 
-        controladorPlayer =
-            other.GetComponent<NewMonoBehaviourScript>();
+        NewMonoBehaviourScript controlador =
+            other.GetComponentInParent<NewMonoBehaviourScript>();
 
-        if (controladorPlayer == null)
-        {
-            controladorPlayer =
-                other.GetComponentInParent<NewMonoBehaviourScript>();
-        }
+        if (controlador == null)
+            return;
+
+        if (jogadorEmContato && controladorPlayer != controlador)
+            return;
+
+        if (!colisoresPlayer.Add(other))
+            return;
+
+        if (jogadorEmContato)
+            return;
+
+        controladorPlayer = controlador;
 
         if (heart == null)
-            heart = other.GetComponent<HeartSystem>();
+            heart = controladorPlayer.GetComponent<HeartSystem>();
 
         if (heart == null)
-            heart = other.GetComponentInParent<HeartSystem>();
+            heart = controladorPlayer.GetComponentInChildren<HeartSystem>();
 
         if (heart == null)
             return;
@@ -46,10 +87,10 @@ public class TriggerDammage : MonoBehaviour
         jogadorEmContato = true;
         contador = 0f;
 
-        // Executa o ataque ao encostar no jogador.
         Animator animInimigo = GetComponentInParent<Animator>();
 
-        if (animInimigo != null)
+        if (animInimigo != null &&
+            animInimigo.transform.root.CompareTag("Goblin"))
         {
             animInimigo.SetTrigger("PlayerContact");
         }
@@ -57,13 +98,17 @@ public class TriggerDammage : MonoBehaviour
         AplicarAcerto();
     }
 
-    private void OnTriggerExit2D(Collider2D other)
+    private void EncerrarContato(Collider2D other)
     {
-        if (!other.CompareTag("Player"))
+        if (!colisoresPlayer.Remove(other))
+            return;
+
+        if (colisoresPlayer.Count > 0)
             return;
 
         jogadorEmContato = false;
         controladorPlayer = null;
+        contador = 0f;
     }
 
     private void Update()
@@ -82,25 +127,49 @@ public class TriggerDammage : MonoBehaviour
 
     private void AplicarAcerto()
     {
-        if (heart == null)
+        if (heart == null || controladorPlayer == null)
             return;
 
-        // O HeartSystem verifica se o escudo
-        // está bloqueando o dano.
+        // O escudo bloqueia o dano de contato.
+        if (controladorPlayer.IsBlocking)
+        {
+            controladorPlayer.RegistrarAtaqueNoEscudo(
+                colliderDano.bounds.center
+            );
+
+            return;
+        }
 
         heart.ReceberDano(dano);
 
-        // Se estiver bloqueando, o knockback
-        // será aplicado pela hitbox do escudo.
+        Collider2D colliderPlayer =
+            controladorPlayer.GetComponent<CapsuleCollider2D>();
 
-        if (controladorPlayer != null)
-        {
-            controladorPlayer.ReceberKnockback(
-                transform.root.position,
-                forcaHorizontal,
-                forcaVertical,
-                duracaoKnockback
-            );
-        }
+        if (colliderPlayer == null || colliderDano == null)
+            return;
+
+        float diferencaX =
+            colliderPlayer.bounds.center.x -
+            colliderDano.bounds.center.x;
+
+        float sentido = diferencaX >= 0f ? 1f : -1f;
+
+        controladorPlayer.ReceberKnockback(
+            new Vector2(
+                controladorPlayer.transform.position.x - sentido,
+                controladorPlayer.transform.position.y
+            ),
+            forcaHorizontal,
+            forcaVertical,
+            duracaoKnockback
+        );
+    }
+
+    private void OnDisable()
+    {
+        jogadorEmContato = false;
+        controladorPlayer = null;
+        colisoresPlayer.Clear();
+        contador = 0f;
     }
 }

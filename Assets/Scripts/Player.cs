@@ -9,6 +9,8 @@ public class NewMonoBehaviourScript : MonoBehaviour
     private Rigidbody2D rig;
     private CapsuleCollider2D playerCollider;
 
+    public SomPlayer somPlayer;
+
     [Header("Movimento")]
     public float Speed = 5f;
     public float JumpForce = 10f;
@@ -41,6 +43,7 @@ public class NewMonoBehaviourScript : MonoBehaviour
     private bool grounded;
     private bool isFalling;
     private bool wasGrounded;
+    private bool wasFalling;
     private bool isRunning;
     private bool descendoPlataforma;
     private bool knockbackAtivo;
@@ -60,6 +63,7 @@ public class NewMonoBehaviourScript : MonoBehaviour
     private Collider2D colisorPlataformaApoiando;
 
     private HashSet<HeartSystem> inimigosAtingidos = new HashSet<HeartSystem>();
+    private HashSet<VidaBoss> bossesAtingidos = new HashSet<VidaBoss>();
     private float ultimoContatoChao;
     private const float toleranciaPerdaChao = 0.12f;
     private bool puloIniciado;
@@ -93,9 +97,15 @@ public class NewMonoBehaviourScript : MonoBehaviour
 
     public bool IsBlocking => isBlocking && escudoDisponivel;
 
+    private bool inputsBloqueados;
+
     private Vector2 tamanhoColliderOriginal;
     private Vector2 offsetColliderOriginal;
     private bool ataquePendente;
+
+    [Header("Som de Aterrissagem")]
+    public float alturaMinimaAterrissagem = 3f;
+    private float alturaInicialQueda;
 
     void Awake()
     {
@@ -103,6 +113,8 @@ public class NewMonoBehaviourScript : MonoBehaviour
         rig = GetComponent<Rigidbody2D>();
         spriteRenderer = GetComponent<SpriteRenderer>();
         playerCollider = GetComponent<CapsuleCollider2D>();
+
+        somPlayer = GetComponent<SomPlayer>();
 
         if (anim == null || rig == null || spriteRenderer == null || playerCollider == null)
         {
@@ -132,6 +144,7 @@ public class NewMonoBehaviourScript : MonoBehaviour
         for (int i = 0; i < hitboxTransforms.Length; i++)
         {
             if (hitboxTransforms[i] == null) continue;
+
             hitboxPositions[i] = transform.InverseTransformPoint(hitboxTransforms[i].position);
             hitboxScales[i] = hitboxTransforms[i].localScale;
         }
@@ -144,6 +157,8 @@ public class NewMonoBehaviourScript : MonoBehaviour
 
     void Start()
     {
+        RecuperarCheckpoint();
+
         tamanhoColliderOriginal = playerCollider.size;
         offsetColliderOriginal = playerCollider.offset;
 
@@ -160,25 +175,68 @@ public class NewMonoBehaviourScript : MonoBehaviour
     {
         VerificarChao();
 
-        if (Input.GetKeyDown(KeyCode.S) || Input.GetKeyDown(KeyCode.DownArrow))
-            TentarDescerPlataforma();
+        if (!inputsBloqueados)
+        {
+            if (Input.GetKeyDown(KeyCode.S) || Input.GetKeyDown(KeyCode.DownArrow))
+                TentarDescerPlataforma();
+        }
 
-        if (grounded && !wasGrounded) ResetarCombo();
+        if (grounded && !wasGrounded)
+        {
+            ResetarCombo();
+
+            float alturaQueda = alturaInicialQueda - transform.position.y;
+
+            if (alturaQueda >= alturaMinimaAterrissagem)
+            {
+                if (somPlayer != null)
+                    somPlayer.TocarAterrissagem();
+            }
+        }
+
         wasGrounded = grounded;
 
-        AtualizarBloqueio();
-        Move();
-        Roll();
-        Jump();
-        Attack();
+        if (!inputsBloqueados)
+        {
+            AtualizarBloqueio();
+            Move();
+            Roll();
+            Jump();
+            Attack();
+        }
+        else
+        {
+            horizontal = 0f;
+            isRunning = false;
+
+            anim.SetFloat("Speed", 0f);
+            anim.SetBool("IsRunning", false);
+        }
 
         isFalling = !grounded && rig.linearVelocity.y < -0.1f;
+
+        // Som reproduzido somente no início da queda.
+        if (isFalling && !wasFalling)
+        {
+            if (somPlayer != null)
+                somPlayer.TocarFall();
+        }
+
+        wasFalling = isFalling;
+
+
+        if (!grounded && somPlayer != null)
+        {
+            somPlayer.PararSomPassos();
+        }
+
         anim.SetBool("IsGrounded", grounded);
         anim.SetBool("IsJumping", isJumping && !grounded);
         anim.SetBool("IsFalling", isFalling);
 
         ControlarQueda();
-        VirarDirecao();
+        if (!inputsBloqueados)
+            VirarDirecao();
     }
 
     void FixedUpdate()
@@ -186,19 +244,27 @@ public class NewMonoBehaviourScript : MonoBehaviour
         if (knockbackAtivo) return;
 
         float velocidadeAtual = Speed;
-        if (isJumping) velocidadeAtual *= AirSpeedMultiplier;
-        else if (isRunning) velocidadeAtual *= RunMultiplier;
+
+        if (isJumping)
+            velocidadeAtual *= AirSpeedMultiplier;
+        else if (isRunning)
+            velocidadeAtual *= RunMultiplier;
 
         Vector2 velocidadePlataforma = Vector2.zero;
+
         if (grounded && plataformaApoiando != null)
         {
             PlataformaMovel movimento = plataformaApoiando.GetComponent<PlataformaMovel>();
-            if (movimento != null) velocidadePlataforma = movimento.VelocidadeAtual;
+
+            if (movimento != null)
+                velocidadePlataforma = movimento.VelocidadeAtual;
         }
 
-        float velocidadeHorizontal = isRolling
-            ? direcaoRolamento * velocidadeRolamento
-            : horizontal * velocidadeAtual;
+        float velocidadeHorizontal = inputsBloqueados
+     ? 0f
+     : isRolling
+         ? direcaoRolamento * velocidadeRolamento
+         : horizontal * velocidadeAtual;
 
         float velocidadeVertical = rig.linearVelocity.y;
 
@@ -210,7 +276,9 @@ public class NewMonoBehaviourScript : MonoBehaviour
                 velocidadeVertical = velocidadeHorizontal * (-normal.x / normal.y);
         }
         else if (grounded && !puloIniciado && plataformaApoiando != null)
+        {
             velocidadeVertical = velocidadePlataforma.y;
+        }
 
         rig.linearVelocity = new Vector2(
             velocidadeHorizontal + velocidadePlataforma.x,
@@ -226,6 +294,7 @@ public class NewMonoBehaviourScript : MonoBehaviour
         for (int i = 0; i < quantidade; i++)
         {
             ContactPoint2D contato = contacts[i];
+
             if (contato.collider != playerCollider && contato.otherCollider != playerCollider)
                 continue;
 
@@ -235,6 +304,7 @@ public class NewMonoBehaviourScript : MonoBehaviour
                 return true;
             }
         }
+
         return false;
     }
 
@@ -242,7 +312,6 @@ public class NewMonoBehaviourScript : MonoBehaviour
     {
         horizontal = Input.GetAxisRaw("Horizontal");
 
-        // Não permite caminhar enquanto mantém o escudo levantado.
         if (knockbackAtivo)
             horizontal = 0;
 
@@ -260,14 +329,25 @@ public class NewMonoBehaviourScript : MonoBehaviour
     void Roll()
     {
         if (IsBlocking) return;
-        if (!Input.GetKeyDown(KeyCode.LeftControl) && !Input.GetKeyDown(KeyCode.RightControl)) return;
-        if (!grounded || isRolling || knockbackAtivo || descendoPlataforma) return;
+
+        if (!Input.GetKeyDown(KeyCode.LeftControl) &&
+            !Input.GetKeyDown(KeyCode.RightControl))
+            return;
+
+        if (!grounded || isRolling || knockbackAtivo || descendoPlataforma)
+            return;
 
         isRolling = true;
+
         playerCollider.size = tamanhoColliderRolamento;
         playerCollider.offset = offsetColliderRolamento;
+
         isRunning = false;
-        direcaoRolamento = horizontal != 0 ? (int)Mathf.Sign(horizontal) : direcao;
+
+        direcaoRolamento = horizontal != 0
+            ? (int)Mathf.Sign(horizontal)
+            : direcao;
+
         ResetarCombo();
 
         if (swordHitbox1 != null) swordHitbox1.enabled = false;
@@ -281,6 +361,7 @@ public class NewMonoBehaviourScript : MonoBehaviour
     IEnumerator FinalizarRolamento()
     {
         yield return StartCoroutine(FinalizarHitbox(duracaoRolamento));
+
         isRolling = false;
         rotinaRolamento = null;
     }
@@ -294,10 +375,17 @@ public class NewMonoBehaviourScript : MonoBehaviour
         {
             rig.linearVelocity = new Vector2(rig.linearVelocity.x, 0f);
             rig.AddForce(Vector2.up * JumpForce, ForceMode2D.Impulse);
+
+            if (somPlayer != null)
+                somPlayer.TocarPulo();
+
             anim.SetTrigger("SegundoPulo");
+
             playerCollider.size = tamanhoColliderRolamento;
             playerCollider.offset = offsetColliderRolamento;
+
             StartCoroutine(FinalizarHitbox(duracaoRolamento));
+
             doubleJump = false;
             puloIniciado = true;
             return;
@@ -306,10 +394,13 @@ public class NewMonoBehaviourScript : MonoBehaviour
         if (grounded)
         {
             float velocidadePlataforma = 0f;
+
             if (plataformaApoiando != null)
             {
                 PlataformaMovel movimento = plataformaApoiando.GetComponent<PlataformaMovel>();
-                if (movimento != null) velocidadePlataforma = movimento.VelocidadeVerticalAtual;
+
+                if (movimento != null)
+                    velocidadePlataforma = movimento.VelocidadeVerticalAtual;
             }
 
             if (colisorPlataformaApoiando != null)
@@ -318,10 +409,14 @@ public class NewMonoBehaviourScript : MonoBehaviour
             rig.linearVelocity = new Vector2(rig.linearVelocity.x, velocidadePlataforma);
             rig.AddForce(Vector2.up * JumpForce, ForceMode2D.Impulse);
 
+            if (somPlayer != null)
+                somPlayer.TocarPulo();
+
             isJumping = true;
             doubleJump = true;
             grounded = false;
             puloIniciado = true;
+
             plataformaApoiando = null;
             colisorPlataformaApoiando = null;
         }
@@ -335,6 +430,7 @@ public class NewMonoBehaviourScript : MonoBehaviour
         for (int i = 0; i < quantidade; i++)
         {
             ContactPoint2D contact = contacts[i];
+
             if (contact.collider != playerCollider && contact.otherCollider != playerCollider)
                 continue;
 
@@ -345,8 +441,10 @@ public class NewMonoBehaviourScript : MonoBehaviour
             }
         }
 
-        if (grounded) ultimoContatoChao = Time.time;
-        else if (Time.time - ultimoContatoChao <= toleranciaPerdaChao) grounded = true;
+        if (grounded)
+            ultimoContatoChao = Time.time;
+        else if (Time.time - ultimoContatoChao <= toleranciaPerdaChao)
+            grounded = true;
 
         if (grounded && rig.linearVelocity.y <= 0.05f)
         {
@@ -354,23 +452,37 @@ public class NewMonoBehaviourScript : MonoBehaviour
             isJumping = false;
             doubleJump = false;
         }
-        else isJumping = true;
+        else
+        {
+            isJumping = true;
+        }
     }
 
-    void OnCollisionEnter2D(Collision2D collision) { VerificarPlataforma(collision); }
-    void OnCollisionStay2D(Collision2D collision) { VerificarPlataforma(collision); }
+    void OnCollisionEnter2D(Collision2D collision)
+    {
+        VerificarPlataforma(collision);
+    }
+
+    void OnCollisionStay2D(Collision2D collision)
+    {
+        VerificarPlataforma(collision);
+    }
 
     void OnCollisionExit2D(Collision2D collision)
     {
         if (descendoPlataforma) return;
 
         Collider2D[] candidatos = { collision.collider, collision.otherCollider };
+
         foreach (Collider2D candidato in candidatos)
         {
             if (candidato == null) continue;
+
             if (candidato == colisorPlataformaApoiando)
             {
-                if (plataformaApoiando != null) plataformaApoiando.RemoverPersonagem(rig);
+                if (plataformaApoiando != null)
+                    plataformaApoiando.RemoverPersonagem(rig);
+
                 plataformaApoiando = null;
                 colisorPlataformaApoiando = null;
                 break;
@@ -383,6 +495,7 @@ public class NewMonoBehaviourScript : MonoBehaviour
         if (descendoPlataforma) return;
 
         bool apoiadoEmCima = false;
+
         for (int i = 0; i < collision.contactCount; i++)
         {
             if (collision.GetContact(i).normal.y > 0.5f)
@@ -391,23 +504,32 @@ public class NewMonoBehaviourScript : MonoBehaviour
                 break;
             }
         }
+
         if (!apoiadoEmCima) return;
 
         Collider2D[] candidatos = { collision.collider, collision.otherCollider };
+
         foreach (Collider2D candidato in candidatos)
         {
             if (candidato == null || candidato == playerCollider) continue;
 
-            PlataformaTransportadora transportadora = candidato.GetComponent<PlataformaTransportadora>();
-            if (transportadora == null) transportadora = candidato.GetComponentInParent<PlataformaTransportadora>();
+            PlataformaTransportadora transportadora =
+                candidato.GetComponent<PlataformaTransportadora>();
+
+            if (transportadora == null)
+                transportadora = candidato.GetComponentInParent<PlataformaTransportadora>();
+
             if (transportadora == null && candidato.attachedRigidbody != null)
                 transportadora = candidato.attachedRigidbody.GetComponent<PlataformaTransportadora>();
+
             if (transportadora == null) continue;
 
             plataformaApoiando = transportadora;
             colisorPlataformaApoiando = candidato;
+
             plataformaApoiando.LiberarPersonagem(rig);
             plataformaApoiando.RegistrarPersonagem(rig);
+
             return;
         }
     }
@@ -416,38 +538,50 @@ public class NewMonoBehaviourScript : MonoBehaviour
     {
         if (!grounded || descendoPlataforma) return;
         if (plataformaApoiando == null || colisorPlataformaApoiando == null) return;
+
         StartCoroutine(DescerPlataforma(plataformaApoiando, colisorPlataformaApoiando));
     }
 
-    IEnumerator DescerPlataforma(PlataformaTransportadora transportadora, Collider2D colisorPlataforma)
+    IEnumerator DescerPlataforma(
+        PlataformaTransportadora transportadora,
+        Collider2D colisorPlataforma)
     {
         descendoPlataforma = true;
         transportadora.RemoverPersonagem(rig);
 
         Rigidbody2D plataformaRb = colisorPlataforma.attachedRigidbody;
+
         Collider2D[] colisoesPlataforma = plataformaRb != null
             ? plataformaRb.GetComponents<Collider2D>()
             : colisorPlataforma.GetComponents<Collider2D>();
 
         foreach (Collider2D colisor in colisoesPlataforma)
+        {
             if (colisor != null && !colisor.isTrigger)
                 Physics2D.IgnoreCollision(playerCollider, colisor, true);
+        }
 
         grounded = false;
         wasGrounded = false;
         isJumping = true;
         doubleJump = false;
+
         plataformaApoiando = null;
         colisorPlataformaApoiando = null;
+
         rig.linearVelocity = new Vector2(rig.linearVelocity.x, -2f);
 
         while (playerCollider != null && colisorPlataforma != null &&
                playerCollider.bounds.max.y >= colisorPlataforma.bounds.min.y)
+        {
             yield return new WaitForFixedUpdate();
+        }
 
         foreach (Collider2D colisor in colisoesPlataforma)
+        {
             if (colisor != null && playerCollider != null)
                 Physics2D.IgnoreCollision(playerCollider, colisor, false);
+        }
 
         transportadora.LiberarPersonagem(rig);
         descendoPlataforma = false;
@@ -458,7 +592,6 @@ public class NewMonoBehaviourScript : MonoBehaviour
         if (Input.GetMouseButtonDown(0))
             ataquePendente = true;
 
-        // Cancela o ataque caso o escudo esteja ativo.
         if (IsBlocking)
         {
             ataquePendente = false;
@@ -472,6 +605,10 @@ public class NewMonoBehaviourScript : MonoBehaviour
         {
             ataquePendente = false;
             anim.SetTrigger("Attack 1");
+
+            if (somPlayer != null)
+                somPlayer.TocarAtaque1();
+
             combo = 1;
         }
         else if (combo == 1 && anim.GetBool("ComboWindow"))
@@ -483,6 +620,10 @@ public class NewMonoBehaviourScript : MonoBehaviour
 
             anim.SetBool("ComboWindow", false);
             anim.SetTrigger("Attack 2");
+
+            if (somPlayer != null)
+                somPlayer.TocarAtaque2();
+
             combo = 2;
         }
         else if (combo == 2 && anim.GetBool("ComboWindow"))
@@ -494,6 +635,10 @@ public class NewMonoBehaviourScript : MonoBehaviour
 
             anim.SetBool("ComboWindow", false);
             anim.SetTrigger("Attack 3");
+
+            if (somPlayer != null)
+                somPlayer.TocarAtaque3();
+
             combo = 3;
         }
 
@@ -501,27 +646,109 @@ public class NewMonoBehaviourScript : MonoBehaviour
             ataquePendente = false;
     }
 
-    public void AtivarHitbox1() { if (combo == 1 && swordHitbox1 != null) { inimigosAtingidos.Clear(); swordHitbox1.enabled = true; } }
-    public void DesativarHitbox1() { if (swordHitbox1 != null) swordHitbox1.enabled = false; }
-    public void AtivarHitbox2() { if (combo == 2 && swordHitbox2 != null) { inimigosAtingidos.Clear(); swordHitbox2.enabled = true; } }
-    public void DesativarHitbox2() { if (swordHitbox2 != null) swordHitbox2.enabled = false; }
-    public void AtivarHitbox3() { if (combo == 3 && swordHitbox3 != null) { inimigosAtingidos.Clear(); swordHitbox3.enabled = true; } }
-    public void DesativarHitbox3() { if (swordHitbox3 != null) swordHitbox3.enabled = false; }
+    public void AtivarHitbox1()
+    {
+        if (combo == 1 && swordHitbox1 != null)
+        {
+            inimigosAtingidos.Clear();
+            bossesAtingidos.Clear();
+            swordHitbox1.enabled = true;
+        }
+    }
 
-    public void AtivarHitboxEscudo() { if (shieldHitbox != null && IsBlocking) shieldHitbox.enabled = true; }
-    public void DesativarHitboxEscudo() { if (shieldHitbox != null) shieldHitbox.enabled = false; }
+    public void DesativarHitbox1()
+    {
+        if (swordHitbox1 != null)
+            swordHitbox1.enabled = false;
+    }
 
-    public void AbrirCombo() { anim.SetBool("ComboWindow", true); }
-    public void FecharCombo() { anim.SetBool("ComboWindow", false); }
-    public void ResetarCombo() { combo = 0; anim.SetBool("ComboWindow", false); }
-    public void EncerrarCombo() { if (combo == 1) combo = 0; anim.SetBool("ComboWindow", false); }
-    public void EncerrarComboAtaque2() { if (combo == 2) combo = 0; anim.SetBool("ComboWindow", false); }
+    public void AtivarHitbox2()
+    {
+        if (combo == 2 && swordHitbox2 != null)
+        {
+            inimigosAtingidos.Clear();
+            bossesAtingidos.Clear();
+            swordHitbox2.enabled = true;
+        }
+    }
 
-    public void ReceberKnockback(Vector2 origem, float forcaHorizontal, float forcaVertical, float duracao)
+    public void DesativarHitbox2()
+    {
+        if (swordHitbox2 != null)
+            swordHitbox2.enabled = false;
+    }
+
+    public void AtivarHitbox3()
+    {
+        if (combo == 3 && swordHitbox3 != null)
+        {
+            inimigosAtingidos.Clear();
+            bossesAtingidos.Clear();
+            swordHitbox3.enabled = true;
+        }
+    }
+
+    public void DesativarHitbox3()
+    {
+        if (swordHitbox3 != null)
+            swordHitbox3.enabled = false;
+    }
+
+    public void AtivarHitboxEscudo()
+    {
+        if (shieldHitbox != null && IsBlocking)
+            shieldHitbox.enabled = true;
+    }
+
+    public void DesativarHitboxEscudo()
+    {
+        if (shieldHitbox != null)
+            shieldHitbox.enabled = false;
+    }
+
+    public void AbrirCombo()
+    {
+        anim.SetBool("ComboWindow", true);
+    }
+
+    public void FecharCombo()
+    {
+        anim.SetBool("ComboWindow", false);
+    }
+
+    public void ResetarCombo()
+    {
+        combo = 0;
+        anim.SetBool("ComboWindow", false);
+    }
+
+    public void EncerrarCombo()
+    {
+        if (combo == 1)
+            combo = 0;
+
+        anim.SetBool("ComboWindow", false);
+    }
+
+    public void EncerrarComboAtaque2()
+    {
+        if (combo == 2)
+            combo = 0;
+
+        anim.SetBool("ComboWindow", false);
+    }
+
+    public void ReceberKnockback(
+        Vector2 origem,
+        float forcaHorizontal,
+        float forcaVertical,
+        float duracao)
     {
         if (rig == null || !isActiveAndEnabled) return;
 
-        if (rotinaKnockback != null) StopCoroutine(rotinaKnockback);
+        if (rotinaKnockback != null)
+            StopCoroutine(rotinaKnockback);
+
         if (rotinaRolamento != null)
         {
             StopCoroutine(rotinaRolamento);
@@ -529,9 +756,12 @@ public class NewMonoBehaviourScript : MonoBehaviour
         }
 
         isRolling = false;
-        float sentido = Mathf.Sign(transform.position.x - origem.x);
-        if (Mathf.Approximately(sentido, 0f))
-            sentido = spriteRenderer.flipX ? -1f : 1f;
+
+        float diferencaX = transform.position.x - origem.x;
+
+        float sentido = Mathf.Abs(diferencaX) > 0.05f
+            ? Mathf.Sign(diferencaX)
+            : (spriteRenderer.flipX ? -1f : 1f);
 
         knockbackAtivo = true;
         horizontal = 0f;
@@ -539,63 +769,101 @@ public class NewMonoBehaviourScript : MonoBehaviour
 
         rig.WakeUp();
         rig.linearVelocity = Vector2.zero;
-        rig.linearVelocity = new Vector2(sentido * forcaHorizontal, forcaVertical);
+
+        rig.linearVelocity = new Vector2(
+            sentido * forcaHorizontal,
+            forcaVertical
+        );
 
         Debug.Log($"Knockback aplicado. Direção: {sentido}, força: {forcaHorizontal}/{forcaVertical}");
-        rotinaKnockback = StartCoroutine(FinalizarKnockback(sentido * forcaHorizontal, duracao));
+
+        rotinaKnockback = StartCoroutine(
+            FinalizarKnockback(sentido * forcaHorizontal, duracao)
+        );
     }
 
     private IEnumerator FinalizarKnockback(float velocidadeInicial, float duracao)
     {
         float tempo = 0f;
+
         while (tempo < duracao)
         {
             float progresso = duracao > 0f ? tempo / duracao : 1f;
             float velocidadeX = Mathf.Lerp(velocidadeInicial, 0f, progresso);
+
             rig.linearVelocity = new Vector2(velocidadeX, rig.linearVelocity.y);
+
             tempo += Time.fixedDeltaTime;
             yield return new WaitForFixedUpdate();
         }
 
         rig.linearVelocity = new Vector2(0f, rig.linearVelocity.y);
+
         knockbackAtivo = false;
         rotinaKnockback = null;
     }
 
-    void ControlarQueda() { rig.gravityScale = gravidadeOriginal; }
+    void ControlarQueda()
+    {
+        rig.gravityScale = gravidadeOriginal;
+    }
 
     void VirarDirecao()
     {
         int novaDirecao = direcao;
-        if (Input.GetKey(KeyCode.A)) novaDirecao = -1;
-        else if (Input.GetKey(KeyCode.D)) novaDirecao = 1;
+
+        if (Input.GetKey(KeyCode.A))
+            novaDirecao = -1;
+        else if (Input.GetKey(KeyCode.D))
+            novaDirecao = 1;
+
         if (novaDirecao == direcao) return;
 
         direcao = novaDirecao;
         spriteRenderer.flipX = direcao == -1;
 
         HashSet<Transform> transformacoesInvertidas = new HashSet<Transform>();
+
         for (int i = 0; i < hitboxTransforms.Length; i++)
         {
             Transform alvo = hitboxTransforms[i];
+
             if (alvo == null || !alvo.IsChildOf(transform)) continue;
             if (!transformacoesInvertidas.Add(alvo)) continue;
 
             Vector3 posicao = hitboxPositions[i];
             posicao.x *= direcao;
+
             alvo.position = transform.TransformPoint(posicao);
 
             Vector3 escala = hitboxScales[i];
             escala.x *= direcao;
+
             alvo.localScale = escala;
         }
     }
 
-    public void MostrarCursor() { Cursor.visible = true; Cursor.lockState = CursorLockMode.None; }
-    public void EsconderCursor() { Cursor.visible = false; Cursor.lockState = CursorLockMode.Confined; }
+    public void MostrarCursor()
+    {
+        Cursor.visible = true;
+        Cursor.lockState = CursorLockMode.None;
+    }
 
-    private void OnTriggerEnter2D(Collider2D other) { ProcessarAcerto(other); }
-    private void OnTriggerStay2D(Collider2D other) { ProcessarAcerto(other); }
+    public void EsconderCursor()
+    {
+        Cursor.visible = false;
+        Cursor.lockState = CursorLockMode.Confined;
+    }
+
+    private void OnTriggerEnter2D(Collider2D other)
+    {
+        ProcessarAcerto(other);
+    }
+
+    private void OnTriggerStay2D(Collider2D other)
+    {
+        ProcessarAcerto(other);
+    }
 
     private void ProcessarAcerto(Collider2D other)
     {
@@ -622,8 +890,24 @@ public class NewMonoBehaviourScript : MonoBehaviour
 
         if (!acertou) return;
 
+        // Verifica primeiro se o alvo atingido é o Boss.
+        VidaBoss vidaBoss = other.GetComponentInParent<VidaBoss>();
+
+        if (vidaBoss != null)
+        {
+            if (bossesAtingidos.Contains(vidaBoss))
+                return;
+
+            bossesAtingidos.Add(vidaBoss);
+            vidaBoss.ReceberDano(dano);
+            return;
+        }
+
+        // Mantém o funcionamento dos inimigos comuns.
         HeartSystem vidaInimigo = other.GetComponentInParent<HeartSystem>();
-        if (vidaInimigo == null || inimigosAtingidos.Contains(vidaInimigo)) return;
+
+        if (vidaInimigo == null || inimigosAtingidos.Contains(vidaInimigo))
+            return;
 
         inimigosAtingidos.Add(vidaInimigo);
         vidaInimigo.ReceberDano(dano);
@@ -636,25 +920,37 @@ public class NewMonoBehaviourScript : MonoBehaviour
 
     void OnDestroy()
     {
-        if (semAtrito != null) Destroy(semAtrito);
+        if (semAtrito != null)
+            Destroy(semAtrito);
     }
 
     IEnumerator IgnorarColisaoAteAterrissar(Collider2D plataforma)
     {
-        if (plataforma == null) yield break;
+        if (plataforma == null)
+            yield break;
 
         Physics2D.IgnoreCollision(playerCollider, plataforma, true);
+
         PlataformaMovel movimento = plataforma.GetComponentInParent<PlataformaMovel>();
 
         while (playerCollider != null && plataforma != null)
         {
-            float velocidadePlataforma = movimento != null ? movimento.VelocidadeVerticalAtual : 0f;
-            bool sobrePlataforma = playerCollider.bounds.max.x > plataforma.bounds.min.x &&
-                                   playerCollider.bounds.min.x < plataforma.bounds.max.x;
-            bool acimaDaPlataforma = playerCollider.bounds.min.y > plataforma.bounds.max.y + 0.05f;
+            float velocidadePlataforma = movimento != null
+                ? movimento.VelocidadeVerticalAtual
+                : 0f;
+
+            bool sobrePlataforma =
+                playerCollider.bounds.max.x > plataforma.bounds.min.x &&
+                playerCollider.bounds.min.x < plataforma.bounds.max.x;
+
+            bool acimaDaPlataforma =
+                playerCollider.bounds.min.y > plataforma.bounds.max.y + 0.05f;
+
             bool descendoRelativo = rig.linearVelocity.y <= velocidadePlataforma;
 
-            if (!sobrePlataforma || (descendoRelativo && acimaDaPlataforma)) break;
+            if (!sobrePlataforma || (descendoRelativo && acimaDaPlataforma))
+                break;
+
             yield return new WaitForFixedUpdate();
         }
 
@@ -665,6 +961,7 @@ public class NewMonoBehaviourScript : MonoBehaviour
     IEnumerator FinalizarHitbox(float duracao)
     {
         yield return new WaitForSeconds(duracao);
+
         playerCollider.size = tamanhoColliderOriginal;
         playerCollider.offset = offsetColliderOriginal;
     }
@@ -678,9 +975,15 @@ public class NewMonoBehaviourScript : MonoBehaviour
                              && escudoDisponivel
                              && !precisaSoltarBotao;
 
-        // Reinicia o combo quando o escudo é levantado.
         if (!isBlocking && bloqueioAtual)
         {
+            Debug.Log("ESCUDO ATIVADO!");
+
+            if (somPlayer != null)
+                somPlayer.TocarEscudo();
+            else
+                Debug.LogWarning("SomPlayer não encontrado no Player.");
+
             combo = 0;
             anim.SetBool("ComboWindow", false);
         }
@@ -710,6 +1013,7 @@ public class NewMonoBehaviourScript : MonoBehaviour
     public void ReceberImpactoBloqueado()
     {
         if (!IsBlocking) return;
+
         TocarAnimacaoImpactoEscudo();
     }
 
@@ -753,6 +1057,7 @@ public class NewMonoBehaviourScript : MonoBehaviour
             QuebrarEscudo();
         }
     }
+
     private void QuebrarEscudo()
     {
         if (!escudoDisponivel) return;
@@ -760,7 +1065,9 @@ public class NewMonoBehaviourScript : MonoBehaviour
         escudoDisponivel = false;
         isBlocking = false;
         precisaSoltarBotao = true;
-        if (shieldHitbox != null) shieldHitbox.enabled = false;
+
+        if (shieldHitbox != null)
+            shieldHitbox.enabled = false;
 
         anim.SetBool("IsBlocking", false);
 
@@ -768,24 +1075,88 @@ public class NewMonoBehaviourScript : MonoBehaviour
             StopCoroutine(rotinaRecuperacaoEscudo);
 
         rotinaRecuperacaoEscudo = StartCoroutine(RecuperarEscudo());
+
         Debug.Log("Escudo quebrado. Recupera em " + cooldownEscudo + " segundos.");
     }
 
     private IEnumerator RecuperarEscudo()
     {
-        // Aguarda 5 segundos para recuperar o escudo.
         yield return new WaitForSeconds(cooldownEscudo);
 
-        // Reinicia a contagem de contatos.
         ataquesBloqueados = 0;
         tempoUltimoAtaqueEscudo = -Mathf.Infinity;
 
-        // Torna o escudo disponível novamente.
         escudoDisponivel = true;
-
-        // Limpa a referência da coroutine.
         rotinaRecuperacaoEscudo = null;
 
         Debug.Log("Escudo recuperado!");
     }
+
+    // Chamado pelos Animation Events das animações Walk e Run.
+    public void TocarSomPassos()
+    {
+        if (somPlayer != null)
+            somPlayer.TocarPassos();
+    }
+
+
+
+    void RecuperarCheckpoint()
+    {
+        int slot = PlayerPrefs.GetInt("SlotAtual", 0);
+
+        if (slot < 1 || slot > 3)
+            return;
+
+        string chaveUltimo = "Slot_" + slot + "_UltimoCheckpoint";
+
+        string identificador = PlayerPrefs.GetString(chaveUltimo, "");
+
+        if (string.IsNullOrEmpty(identificador))
+            return;
+
+        string chave = "Slot_" + slot + "_Checkpoint_"
+            + identificador + "_";
+
+        int faseSalva = PlayerPrefs.GetInt(chave + "Fase", -1);
+        int faseAtual = PlayerPrefs.GetInt("Slot_" + slot + "_Fase", 1);
+
+        bool checkpointAtivado =
+            PlayerPrefs.GetInt(chave + "Ativado", 0) == 1;
+
+        if (!checkpointAtivado || faseSalva != faseAtual)
+            return;
+
+        float x = PlayerPrefs.GetFloat(chave + "X", 0f);
+        float y = PlayerPrefs.GetFloat(chave + "Y", 0f);
+        float z = PlayerPrefs.GetFloat(chave + "Z", 0f);
+
+        transform.position = new Vector3(x, y, z);
+        rig.linearVelocity = Vector2.zero;
+    }
+
+
+
+    public void BloquearInputs(bool bloquear)
+    {
+        inputsBloqueados = bloquear;
+
+        if (bloquear)
+        {
+            horizontal = 0f;
+            isRunning = false;
+            ataquePendente = false;
+
+            isBlocking = false;
+            precisaSoltarBotao = true;
+
+            if (shieldHitbox != null)
+                shieldHitbox.enabled = false;
+
+            anim.SetBool("IsBlocking", false);
+            anim.SetFloat("Speed", 0f);
+            anim.SetBool("IsRunning", false);
+        }
+    }
+
 }

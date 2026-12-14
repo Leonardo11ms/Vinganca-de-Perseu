@@ -17,7 +17,7 @@ GameObject:
   - component: {fileID: 789812392464047963}
   m_Layer: 10
   m_Name: Enemy
-  m_TagString: Untagged
+  m_TagString: Goblin
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
@@ -210,7 +210,14 @@ MonoBehaviour:
   coracao: []
   cheio: {fileID: 0}
   vazio: {fileID: 0}
+  corDano: {r: 1, g: 0, b: 0, a: 1}
+  duracaoPiscar: 0.1
+  quantidadePiscadas: 2
   tempoParaDestruir: 1
+  somDanoInimigo: {fileID: 8300000, guid: f8295eb75eacc594db828b53a490d537, type: 3}
+  volumeDanoInimigo: 0.55
+  somMorteInimigo: {fileID: 8300000, guid: dc94fa5f9d70aad4fb106d2eb61229e7, type: 3}
+  volumeMorteInimigo: 1
 --- !u!114 &789812392464047963
 MonoBehaviour:
   m_ObjectHideFlags: 0

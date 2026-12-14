@@ -19,6 +19,9 @@ public class UiController : MonoBehaviour
     public MonoBehaviour playerController;
     public HeartSystem playerHealth;
 
+    [Header("Aviso Fase Final")]
+    public AvisoFaseFinal avisoFaseFinal;
+
     private bool paused = false;
     private bool dead = false;
 
@@ -81,10 +84,15 @@ public class UiController : MonoBehaviour
                 playerHealth = player.GetComponentInChildren<HeartSystem>();
         }
 
-        if (playerController != null)
-            playerController.enabled = true;
+        if (avisoFaseFinal == null ||
+            avisoFaseFinal.canvasAviso == null ||
+            !avisoFaseFinal.canvasAviso.activeSelf)
+        {
+            if (playerController != null)
+                playerController.enabled = true;
 
-        Time.timeScale = 1f;
+            Time.timeScale = 1f;
+        }
 
         Cursor.lockState = CursorLockMode.Locked;
         Cursor.visible = false;
@@ -93,6 +101,10 @@ public class UiController : MonoBehaviour
     private void Update()
     {
         if (!Application.isPlaying || dead)
+            return;
+
+        // Bloqueia o pause somente durante o aviso.
+        if (avisoFaseFinal != null && avisoFaseFinal.AvisoAtivo)
             return;
 
         if (player == null)
@@ -114,8 +126,6 @@ public class UiController : MonoBehaviour
             else
                 ShowPauseMenu();
         }
-       
-
     }
 
     public void ShowPauseMenu()
@@ -184,7 +194,6 @@ public class UiController : MonoBehaviour
         dead = true;
         paused = false;
 
-        // Esvazia imediatamente todos os corações.
         if (playerHealth != null)
             playerHealth.MorrerPorQueda();
 
