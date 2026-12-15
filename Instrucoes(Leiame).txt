@@ -1,0 +1,73 @@
+
+JOGO: Vingança de Perseu
+EQUIPE: Leonardo Mendes dos Santos
+DISCIPLINA: Design e Desenvolvimento de Jogos — 2° período
+
+=======DOWNLOAD E INSTALAÇÃO=======
+Link para download: https://drive.google.com/drive/folders/14v-7cXzoVHu4wXXoPZvAvw1IwvsSeVmO?usp=drive_link
+Plataforma: Windows 64 bits
+
+Requisitos:
+- Sistema operacional Windows 10 ou superior
+- Requisitos mínimos: 2 GB de memória RAM, 1 GB de espaço disponível e placa de vídeo básica compatível com o jogo.
+
+Passo a passo de instalação:
+1. Baixe o arquivo do jogo pelo link disponibilizado.
+2. Extraia os arquivos.
+3. Execute o arquivo Vingança de Perseu.exe.
+4. Aguarde o carregamento e inicie sua jornada.
+
+=======COMO JOGAR=======
+
+Objetivo: Assuma o controle de Perseu em uma jornada de vingança contra Moloch e em busca do resgate de sua irmã, Hera. Você enfrentará inimigos, deverá superar desafios e avançar por todas fases, até encontrar Moloch e salvar a  sua irmã.
+
+Controles:
+- A/D : se mover para a esquerda ou para a direita. 
+- Espaço: Pulo e pulo duplo
+- S : Descer de plataformas 
+- CTRL : Rolar
+- Shift: Correr
+- Botão esquerdo do mouse: Atacar
+- Botão direito do mouse: Defender 
+- Esc: Menu de pausa.
+
+Dicas para o testador:
+- Comece selecionando uma campanha no menu principal.
+- Explore as fases e utilize os checkpoints para salvar seu progresso.
+- Utilize espada, escudo e esquiva durante os combates.
+- Observe os padrões de ataque dos inimigos e dos chefes.
+- Prepare-se para enfrentar Moloch no confronto final.
+
+=======VÍDEOS=======
+Vídeo do jogo / Gameplay no YouTube: https://youtu.be/QnbzbbKaepg
+Vídeo original: https://drive.google.com/file/d/1oGvJPocoTVcJ-bbZFHEltfyY_qgfotjf/view?usp=drive_link
+
+=======INFORMAÇÕES COMPLEMENTARES=======
+Vingança de Perseu é um jogo 2D de plataforma, ação e aventura desenvolvido na Unity.
+
+
+Repositório do projeto no GitHub: https://github.com/Leonardo11ms/Vinganca-de-Perseu
+Histórico de Commits: https://github.com/Leonardo11ms/Vinganca-de-Perseu/commits/main
+
+
+
+O jogo apresenta:
+- Sistema de combate com espada e escudo.
+- Sistema de esquiva e movimentação.
+- Inimigos e chefes com diferentes comportamentos.
+- Chefe final com múltiplas fases de combate.
+- Sistema de vida e dano.
+- Sistema de checkpoints.
+- Salvamento de progresso por campanhas.
+- Cutscenes para desenvolvimento da narrativa.
+- Música ambiente e efeitos sonoros.
+- Interface com menus e opções de configuração.
+
+
+- Documentação do projeto: https://github.com/Leonardo11ms/Vinganca-de-Perseu/blob/main/DOCUMENTACAO.md
+- Esse arquivo também está disponível no GitHub: 
+
+
+=======CONTATO=======
+
+- Leonardo Mendes dos Santos : leonardo.mendes1@aluno.ufop.edu.br
