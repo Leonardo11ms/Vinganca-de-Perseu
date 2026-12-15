@@ -65,7 +65,7 @@ O jogo apresenta:
 
 
 - Documentação do projeto: https://github.com/Leonardo11ms/Vinganca-de-Perseu/blob/main/DOCUMENTACAO.md
-- Esse arquivo também está disponível no GitHub: https://github.com/Leonardo11ms/Vinganca-de-Perseu/blob/main/Instrucoes(Leiame).txt
+- Este arquivo também está disponível no GitHub: https://github.com/Leonardo11ms/Vinganca-de-Perseu/blob/main/Instrucoes(Leiame).txt
 
 
 =======CONTATO=======
